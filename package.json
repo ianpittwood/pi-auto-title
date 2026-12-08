@@ -1,0 +1,21 @@
+{
+  "name": "pi-auto-title",
+  "version": "0.1.0",
+  "description": "Give pi terminal tabs a topic from the first user message.",
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.mjs"
+  }
+}
