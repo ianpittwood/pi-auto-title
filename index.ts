@@ -1,9 +1,11 @@
 import { stripVTControlCharacters } from "node:util";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 
-function snippet(content: string | readonly { type: string; text?: string }[]): string {
-	const raw = typeof content === "string" ? content : content.filter(part => part.type === "text").map(part => part.text).join(" ");
-	const clean = stripVTControlCharacters(raw).replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, " ").trim();
+const toolName = "set_session_title";
+
+function shortTitle(title: string): string {
+	const clean = stripVTControlCharacters(title).replace(/[\s\p{Cc}\p{Bidi_Control}]+/gu, " ").trim();
 	const chars = Array.from(clean);
 	if (chars.length <= 48) return clean;
 	const prefix = chars.slice(0, 47).join("");
@@ -11,21 +13,33 @@ function snippet(content: string | readonly { type: string; text?: string }[]): 
 }
 
 export default function autoTitle(pi: ExtensionAPI) {
-	pi.on("session_start", (_event, ctx) => {
-		if (ctx.mode !== "tui" || pi.getSessionName()) return;
-		for (const entry of ctx.sessionManager.getBranch()) {
-			if (entry.type !== "message" || entry.message.role !== "user") continue;
-			const name = snippet(entry.message.content);
-			if (name) {
+	pi.registerTool({
+		name: toolName,
+		label: "Set session title",
+		description: "Give this unnamed terminal tab a short topic. Pi adds the directory.",
+		parameters: Type.Object({ title: Type.String() }),
+		async execute(_id, { title }, _signal, _onUpdate, ctx) {
+			let result = "Title unchanged.";
+			if (ctx.mode === "tui" && !pi.getSessionName()) {
+				const name = shortTitle(title);
+				if (!name) throw new Error("Provide a nonempty topic.");
 				pi.setSessionName(name);
-				break;
+				result = "Title set.";
 			}
-		}
+			return { content: [{ type: "text", text: result }], details: {} };
+		},
 	});
 
-	pi.on("message_start", ({ message }, ctx) => {
-		if (message.role !== "user" || ctx.mode !== "tui" || pi.getSessionName()) return;
-		const name = snippet(message.content);
-		if (name) pi.setSessionName(name);
+	pi.on("before_agent_start", ({ systemPromptOptions }, ctx) => {
+		const { selectedTools, promptGuidelines } = systemPromptOptions;
+		const index = selectedTools.indexOf(toolName);
+		if (index < 0) return;
+		if (ctx.mode !== "tui" || pi.getSessionName()) {
+			selectedTools.splice(index, 1);
+			return;
+		}
+		promptGuidelines.push(
+			"Call set_session_title once with a specific 2–6 word summary of the user's main goal, not their opening words. Omit secrets and the directory. Then continue the requested work without announcing the title.",
+		);
 	});
 }
