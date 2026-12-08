@@ -10,6 +10,8 @@ pi install git:github.com/ianpittwood/pi-auto-title
 
 Start pi or run `/reload`. To try the checkout without installing, run `pi -e ./index.ts`. Requires pi 1.8 or later in the 1.x series.
 
+After the first npm release, you can also install with `pi install npm:@ianpittwood/pi-auto-title`.
+
 ## How it works
 
 At the start of an unnamed interactive turn, the extension adds a short system instruction and offers the model a `set_session_title` tool. No skill invocation, second model, or API key beyond the one you use for pi is needed. A tool call can add a model round trip. If the model skips it, the tab keeps its default title and the next turn offers another chance; an unnamed resumed session is named on its next turn, not when opened.
@@ -17,3 +19,18 @@ At the start of an unnamed interactive turn, the extension adds a short system i
 Pi saves the title as the session name, so it also appears in the session picker. Later turns leave it alone; use `/name My topic` to override it. Existing names (including titles from earlier versions of this extension) are preserved. Print, JSON, and RPC sessions are not named.
 
 Titles are limited to 48 Unicode code points. The model is instructed to omit secrets, but titles are visible to anyone who can see the tab or session list.
+
+## Publish a release (maintainers)
+
+**One-time bootstrap:** npm configures trusted publishing in the settings of an existing package. From a clean checkout of `main` with Node 24, run `npm ci`, `npm test`, and `npm pack --dry-run`. Log in to npm as `ianpittwood` with 2FA and run `npm publish --access public` to publish the initial version. Don't push a release tag for that same version: npm won't accept it twice.
+
+**Connect GitHub Actions:** In the npm settings for `@ianpittwood/pi-auto-title`, add a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for GitHub Actions. Set owner to `ianpittwood`, repository to `pi-auto-title`, and workflow filename to `publish.yml`. Leave environment blank and allow direct `npm publish`. No GitHub secret or npm token is needed. Configure this shortly before the next release: npm currently expires an unused new connection after two days.
+
+**Subsequent releases:** On up-to-date `main`, run:
+
+```sh
+npm version patch          # or minor / major; commits the bump and creates vX.Y.Z
+git push origin main --follow-tags
+```
+
+The [publish workflow](.github/workflows/publish.yml) checks the tag against the package version, runs tests, and publishes with provenance. Pushing a branch without a version tag does not publish. Limit who can create `v*` tags with a GitHub tag ruleset: creating one authorizes a release.

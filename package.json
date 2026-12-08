@@ -1,9 +1,10 @@
 {
-  "name": "pi-auto-title",
+  "name": "@ianpittwood/pi-auto-title",
   "version": "0.1.0",
   "description": "Let the active pi model summarize the chat topic in the terminal tab title.",
   "license": "MIT",
   "type": "module",
+  "files": ["index.ts"],
   "keywords": [
     "pi-package"
   ],
@@ -18,5 +19,9 @@
   },
   "scripts": {
     "test": "node --experimental-strip-types --test test/*.test.mjs"
+  },
+  "repository": {
+    "url": "git+https://github.com/ianpittwood/pi-auto-title.git",
+    "type": "git"
   }
 }
