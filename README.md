@@ -14,7 +14,7 @@ After the first npm release, you can also install with `pi install npm:@ianpittw
 
 ## How it works
 
-At the start of an unnamed interactive turn, the extension adds a short system instruction and offers the model a `set_session_title` tool. No skill invocation, second model, or API key beyond the one you use for pi is needed. A tool call can add a model round trip. If the model skips it, the tab keeps its default title and the next turn offers another chance; an unnamed resumed session is named on its next turn, not when opened.
+On the first text prompt in an unnamed interactive session, the extension sends that prompt (not attachments or chat history) to the active model in a separate background request. The chat starts immediately; the agent doesn't need to call a tool. This request uses your configured provider and may incur additional cost. If it fails or produces no title, the next text prompt can retry. An unnamed resumed session is named on its next text prompt, not when opened.
 
 Pi saves the title as the session name, so it also appears in the session picker. Later turns leave it alone; use `/name My topic` to override it. Existing names (including titles from earlier versions of this extension) are preserved. Print, JSON, and RPC sessions are not named.
 

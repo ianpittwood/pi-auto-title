@@ -1,54 +1,77 @@
 import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import autoTitle from '../index.ts';
 
-function session({ mode = 'tui', name } = {}) {
-  let tool, beforeStart;
-  autoTitle({
-    registerTool: value => { tool = value; },
-    on: (event, fn) => { assert.equal(event, 'before_agent_start'); beforeStart = fn; },
-    getSessionName: () => name,
-    setSessionName: value => { name = value; },
-  });
-  return {
-    get name() { return name; },
-    prepare(selectedTools = ['read', tool.name]) {
-      const options = { selectedTools, promptGuidelines: ['Existing guideline'] };
-      beforeStart({ systemPromptOptions: options }, { mode });
-      return options;
+function session() {
+  const hooks = {}, requests = [];
+  let name;
+  const setName = value => { name = value; };
+  autoTitle({ on: (event, fn) => { hooks[event] = fn; }, getSessionName: () => name, setSessionName: setName });
+  const ctx = {
+    mode: 'tui', model: { id: 'active' }, modelRegistry: {
+      streamSimple(model, context, { signal }) {
+        const { promise, resolve, reject } = Promise.withResolvers();
+        requests.push({ model, context, signal, resolve, reject });
+        return { result: () => promise };
+      },
     },
-    set: title => tool.execute('id', { title }, undefined, undefined, { mode }),
+  };
+  return { requests, ctx, setName, get name() { return name; },
+    start: (event = {}) => hooks.before_agent_start({ messageType: 'user', prompt: 'Verbose user request', ...event }, ctx),
+    shutdown: () => hooks.session_shutdown(),
   };
 }
 
-test('offers a summary instruction until the model sets a title', async () => {
+const reply = (text, stopReason = 'stop') => ({ stopReason, content: [{ type: 'text', text }] });
+
+test('starts one nonblocking request with only the prompt and applies the result directly', async () => {
   const s = session();
-  for (let i = 0; i < 2; i++) {
-    const { selectedTools, promptGuidelines } = s.prepare();
-    assert.deepEqual(selectedTools, ['read', 'set_session_title']);
-    assert.equal(promptGuidelines[0], 'Existing guideline');
-    assert.match(promptGuidelines[1], /set_session_title/);
-  }
-  await assert.rejects(s.set('\x07\n'), /nonempty/);
-  await s.set('Debug\n\x1b[31mpagination\x1b[0m retries');
-  assert.equal(s.name, 'Debug pagination retries');
-  assert.deepEqual(s.prepare(), { selectedTools: ['read'], promptGuidelines: ['Existing guideline'] });
-  await s.set('Overwrite');
-  assert.equal(s.name, 'Debug pagination retries');
+  assert.equal(s.start({ images: [{}] }), undefined);
+  s.start();
+  assert.equal(s.requests.length, 1);
+  const [r] = s.requests;
+  assert.equal(r.model, s.ctx.model);
+  assert.deepEqual(r.context.messages.map(m => [m.role, m.content]), [['user', 'Verbose user request']]);
+  r.resolve(reply('Fix\n\x1b[31mpagination\x1b[0m retries'));
+  await setImmediate();
+  assert.equal(s.name, 'Fix pagination retries');
+  s.start();
+  assert.equal(s.requests.length, 1);
 });
 
-test('preserves manual names and leaves noninteractive sessions alone', async () => {
-  for (const options of [{ name: 'Manual' }, { mode: 'print' }, { mode: 'json' }, { mode: 'rpc' }]) {
-    const s = session(options);
-    assert.deepEqual(s.prepare(), { selectedTools: ['read'], promptGuidelines: ['Existing guideline'] });
-    await s.set('Unexpected');
-    assert.equal(s.name, options.name);
-  }
+test('respects manual names and discards results after session shutdown', async () => {
+  const s = session();
+  s.start();
+  s.shutdown();
+  assert.equal(s.requests[0].signal.aborted, true);
+  s.start();
+  s.requests[0].resolve(reply('Stale title'));
+  await setImmediate();
+  assert.equal(s.name, undefined);
+  s.start();
+  assert.equal(s.requests.length, 2);
+  s.setName('Manual');
+  s.requests[1].resolve(reply('Generated title'));
+  await setImmediate();
+  assert.equal(s.name, 'Manual');
 });
 
-test('does not ask for a disabled tool; truncation preserves Unicode code points', async () => {
+test('only submits interactive user text and retries failed or empty responses on later turns', async () => {
   const s = session();
-  assert.deepEqual(s.prepare(['read']), { selectedTools: ['read'], promptGuidelines: ['Existing guideline'] });
-  await s.set('🦊'.repeat(60));
+  for (const mode of ['rpc', 'json', 'print']) { s.ctx.mode = mode; s.start(); }
+  s.ctx.mode = 'tui';
+  s.start({ messageType: 'custom' });
+  s.start({ prompt: '  ' });
+  assert.equal(s.requests.length, 0);
+  for (const finish of [r => r.reject(new Error('offline')), r => r.resolve(reply('partial', 'error')), r => r.resolve(reply('\x07'))]) {
+    s.start();
+    finish(s.requests.at(-1));
+    await setImmediate();
+    assert.equal(s.name, undefined);
+  }
+  s.start();
+  s.requests.at(-1).resolve(reply('🦊'.repeat(60)));
+  await setImmediate();
   assert.equal(s.name, '🦊'.repeat(47) + '…');
 });
