@@ -14,8 +14,7 @@
     ]
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "^1.8.0",
-    "typebox": "*"
+    "@earendil-works/pi-coding-agent": "^1.8.0"
   },
   "scripts": {
     "test": "node --experimental-strip-types --test test/*.test.mjs"
